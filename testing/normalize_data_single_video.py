@@ -2,7 +2,7 @@ from pose_format import Pose
 from pose_format.numpy import NumPyPoseBody
 
 # 1. Load the pose file you generated earlier
-with open(r"sign_data\poses_raw\ACCIDENT\00618.pose", "rb") as f:
+with open(r"../sign_data/poses_raw/ACCIDENT/00618.pose", "rb") as f:
     pose = Pose.read(f.read(), NumPyPoseBody)
 
 # 2. AUTHOR'S LOGIC: Standardize the scale
@@ -17,7 +17,7 @@ pose.normalize()
 pose.body.data = (pose.body.data * 500) + [500, 500]
 
 # 4. Save the new version
-with open("test_normalized_visible.pose", "wb") as f:
+with open("../test_normalized_visible.pose", "wb") as f:
     pose.write(f)
 
 print("Visible normalized pose saved!")

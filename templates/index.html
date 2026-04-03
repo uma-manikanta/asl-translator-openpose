@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASL Translator - RGUKT Nuzividu</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e1e2f;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        h1 { margin-bottom: 5px; color: #7bed9f; }
+        .subtitle { margin-bottom: 25px; color: #a4b0be; }
+
+        .main-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            justify-content: center;
+            width: 100%;
+            max-width: 1100px;
+        }
+
+        .card {
+            background-color: #2a2a40;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.5);
+            flex: 1;
+            min-width: 320px;
+            max-width: 500px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        video {
+            width: 100%;
+            border-radius: 8px;
+            background-color: #000;
+            margin-bottom: 15px;
+            border: 2px solid #3f3f5e;
+        }
+
+        .controls { display: flex; gap: 10px; margin-bottom: 10px; }
+        
+        button {
+            padding: 10px 20px;
+            font-size: 14px;
+            font-weight: bold;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        #recordBtn { background-color: #ff4757; color: white; }
+        #recordBtn:hover { background-color: #ff6b81; }
+        #retakeBtn { background-color: #ffa502; color: white; display: none; }
+        #predictBtn { background-color: #1e90ff; color: white; display: none; }
+        #uploadBtn { background-color: #2ed573; color: #2f3542; margin-top: 10px; width: 100%; }
+
+        input[type="file"] {
+            margin-top: 10px;
+            color: #a4b0be;
+            font-size: 13px;
+        }
+
+        /* --- Loading Spinner Styles --- */
+        .loader-container {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            margin-top: 20px;
+        }
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #7bed9f;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        #result-box {
+            margin-top: 20px;
+            padding: 20px;
+            border-radius: 8px;
+            background-color: #7bed9f;
+            color: #2f3542;
+            font-size: 22px;
+            font-weight: bold;
+            display: none;
+            text-align: center;
+            width: 100%;
+            border: 2px solid #2ed573;
+        }
+
+        .status { margin-top: 10px; font-size: 14px; color: #a4b0be; text-align: center; }
+        #timer { font-weight: bold; color: #ff4757; }
+    </style>
+</head>
+<body>
+
+    <h1>ASL Sign Translator</h1>
+    <p class="subtitle">CSE Department - RGUKT Nuzividu</p>
+
+    <div class="main-container">
+        <div class="card">
+            <h3>Option 1: Live Record</h3>
+            <video id="liveFeed" autoplay muted playsinline></video>
+            <video id="playback" controls style="display: none;"></video>
+
+            <div class="controls">
+                <button id="recordBtn">Start Recording</button>
+                <button id="retakeBtn">Retake</button>
+                <button id="predictBtn">Predict Sign</button>
+            </div>
+            <div class="status" id="statusText">Camera ready...</div>
+        </div>
+
+        <div class="card">
+            <h3>Option 2: Upload Video</h3>
+            <p style="font-size: 13px; color: #a4b0be; text-align: center;">
+                Select a pre-recorded sign video (WLASL format preferred).
+            </p>
+            <input type="file" id="videoUpload" accept="video/*">
+            <button id="uploadBtn">Upload & Predict</button>
+            
+            <div class="loader-container" id="loader">
+                <div class="spinner"></div>
+                <div class="status">Extracting Keypoints... <br><span id="timer">0</span>s elapsed</div>
+                <div style="font-size: 11px; color: #ffa502; margin-top: 5px;">(CPU Processing: Est. 45s)</div>
+            </div>
+
+            <div id="result-box"></div>
+        </div>
+    </div>
+
+    <script>
+        let mediaRecorder;
+        let recordedChunks = [];
+        let videoBlob;
+        let timerInterval;
+        let seconds = 0;
+
+        const liveFeed = document.getElementById('liveFeed');
+        const playback = document.getElementById('playback');
+        const recordBtn = document.getElementById('recordBtn');
+        const retakeBtn = document.getElementById('retakeBtn');
+        const predictBtn = document.getElementById('predictBtn');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const videoUpload = document.getElementById('videoUpload');
+        
+        const statusText = document.getElementById('statusText');
+        const resultBox = document.getElementById('result-box');
+        const loader = document.getElementById('loader');
+        const timerDisplay = document.getElementById('timer');
+
+        // --- Timer Logic ---
+        function startTimer() {
+            seconds = 0;
+            loader.style.display = "flex";
+            resultBox.style.display = "none";
+            timerInterval = setInterval(() => {
+                seconds++;
+                timerDisplay.innerText = seconds;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            clearInterval(timerInterval);
+            loader.style.display = "none";
+        }
+
+        // --- Camera Setup ---
+        async function setupCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                liveFeed.srcObject = stream;
+            } catch (err) {
+                statusText.innerText = "Error: Camera access denied.";
+            }
+        }
+        setupCamera();
+
+        // --- Recording Logic ---
+        recordBtn.addEventListener('click', () => {
+            if (recordBtn.innerText === "Start Recording") {
+                recordedChunks = [];
+                mediaRecorder = new MediaRecorder(liveFeed.srcObject, { mimeType: 'video/webm' });
+                mediaRecorder.ondataavailable = e => recordedChunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    videoBlob = new Blob(recordedChunks, { type: 'video/webm' });
+                    playback.src = URL.createObjectURL(videoBlob);
+                    liveFeed.style.display = "none";
+                    playback.style.display = "block";
+                    recordBtn.style.display = "none";
+                    retakeBtn.style.display = "block";
+                    predictBtn.style.display = "block";
+                };
+                mediaRecorder.start();
+                recordBtn.innerText = "Stop Recording";
+                recordBtn.style.backgroundColor = "#ffa502";
+                statusText.innerText = "Recording...";
+            } else {
+                mediaRecorder.stop();
+            }
+        });
+
+        retakeBtn.addEventListener('click', () => {
+            playback.style.display = "none";
+            liveFeed.style.display = "block";
+            retakeBtn.style.display = "none";
+            predictBtn.style.display = "none";
+            recordBtn.style.display = "block";
+            recordBtn.innerText = "Start Recording";
+            recordBtn.style.backgroundColor = "#ff4757";
+            statusText.innerText = "Ready for new take.";
+        });
+
+        // --- Prediction Flow (Webcam) ---
+        predictBtn.addEventListener('click', async () => {
+            startTimer();
+            const formData = new FormData();
+            formData.append('video', videoBlob, 'recorded_sign.webm');
+
+            try {
+                const response = await fetch('http://127.0.0.1:5000/predict', { method: 'POST', body: formData });
+                const data = await response.json();
+                handleResult(data);
+            } catch (err) {
+                alert("Server Connection Error");
+                stopTimer();
+            }
+        });
+
+        // --- Upload Flow (File) ---
+        uploadBtn.addEventListener('click', async () => {
+            if (videoUpload.files.length === 0) return alert("Select a file first.");
+            startTimer();
+            const formData = new FormData();
+            formData.append('video', videoUpload.files[0]);
+
+            try {
+                const response = await fetch('http://127.0.0.1:5000/upload', { method: 'POST', body: formData });
+                const data = await response.json();
+                handleResult(data);
+            } catch (err) {
+                alert("Server Connection Error");
+                stopTimer();
+            }
+        });
+
+        function handleResult(data) {
+            stopTimer();
+            if (data.success) {
+                resultBox.innerHTML = `Predicted: <strong>${data.prediction}</strong><br><span style="font-size: 14px;">Confidence: ${data.confidence}</span>`;
+                resultBox.style.display = "block";
+            } else {
+                alert("Error: " + data.error);
+            }
+        }
+    </script>
+</body>
+</html>

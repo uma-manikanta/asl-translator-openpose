@@ -3,3 +3,6 @@ sign_env
 sign_data
 *.mp4
 *.npy
+*.pose
+openpose
+*.json

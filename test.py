@@ -1,66 +1,45 @@
-import cv2
 import numpy as np
 import tensorflow as tf
-import mediapipe as mp
-import pose_format
+import os
+from pose_format import Pose
+from pose_format.numpy import NumPyPoseBody
 
-# 1. Assets
+# 1. LOAD ASSETS
 model = tf.keras.models.load_model("./asl_model_v2.h5")
 word_labels = np.load("./labels.npy")
-mp_holistic = mp.solutions.holistic
 
-def extract_landmarks_137_fixed(results):
-    # AUTHOR'S LOGIC: Must match the training file's 25-70-21-21 order!
-    
-    # 1. Pose (First 25 points)
-    pose = np.array([[res.x, res.y] for res in results.pose_landmarks.landmark])[:25] if results.pose_landmarks else np.zeros((25, 2))
-    
-    # 2. Face (First 70 points)
-    face = np.array([[res.x, res.y] for res in results.face_landmarks.landmark])[:70] if results.face_landmarks else np.zeros((70, 2))
-    
-    # 3. Left Hand (21 points)
-    lh = np.array([[res.x, res.y] for res in results.left_hand_landmarks.landmark]) if results.left_hand_landmarks else np.zeros((21, 2))
-    
-    # 4. Right Hand (21 points)
-    rh = np.array([[res.x, res.y] for res in results.right_hand_landmarks.landmark]) if results.right_hand_landmarks else np.zeros((21, 2))
-    
-    # Final concatenation: 25 + 70 + 21 + 21 = 137
-    return np.concatenate([pose, face, lh, rh])
+def predict_from_pose_file(pose_path):
+    if not os.path.exists(pose_path):
+        return f"❌ Error: File {pose_path} not found."
 
-# 2. Prediction from Video
-def predict_video(video_path):
-    cap = cv2.VideoCapture(video_path)
-    frames = []
+    # --- EXACT LOGIC FROM normalize_data.py ---
+    with open(pose_path, "rb") as f:
+        pose = Pose.read(f.read(), NumPyPoseBody)
     
-    with mp_holistic.Holistic() as holistic:
-        while cap.isOpened():
-            ret, frame = cap.read()
-            if not ret: break
-            
-            # Process and extract in the CORRECT order
-            res = holistic.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            landmarks = extract_landmarks_137_fixed(res)
-            frames.append(landmarks[np.newaxis, np.newaxis, :, :])
-    
-    cap.release()
-    
-    # Standard Author's Logic for sequence processing
-    seq = np.concatenate(frames, axis=0)
-    body = pose_format.numpy.pose_body.NumPyPoseBody(30, seq, np.ones(seq.shape[:3]))
-    pose_obj = pose_format.Pose(header=None, body=body)
-    
-    # Interpolate to 24 FPS
-    interpolated = pose_obj.interpolate(new_fps=24)
-    data = interpolated.body.data.reshape(interpolated.body.data.shape[0], -1)
-    
-    # Pad to 60 frames
-    if len(data) > 60: data = data[:60]
-    else: data = np.pad(data, ((0, 60 - len(data)), (0, 0)))
+    pose.normalize()
 
-    # FINAL INFERENCE
+    # --- EXACT LOGIC FROM train_asl.ipynb ---
+    pose = pose.interpolate(new_fps=24)
+    
+    p_data = pose.body.data
+    person_data = p_data[:, 0, :, :] if p_data.shape[1] > 1 else np.squeeze(p_data, axis=1)
+    data = person_data.reshape(person_data.shape[0], -1)
+    
+    # Pad/Truncate to 60 frames
+    if len(data) > 60:
+        data = data[:60]
+    else:
+        padding = np.zeros((60 - len(data), 274))
+        data = np.vstack((data, padding))
+
+    # --- INFERENCE ---
     prediction = model.predict(np.expand_dims(data, axis=0), verbose=0)
-    idx = np.argmax(prediction)
-    return f"Word: {word_labels[idx]} ({prediction[0][idx]*100:.1f}%)"
+    
+    top_3_idx = np.argsort(prediction[0])[-3:][::-1]
+    print(f"\n📊 Top 3 Predictions for {os.path.basename(pose_path)}:")
+    for i in top_3_idx:
+        print(f"   - {word_labels[i]}: {prediction[0][i]*100:.2f}%")
 
-# --- RUN ---
-print(predict_video("3500.mp4"))
+# --- RUN TEST ---
+# Point this to the .pose file associated with your video
+predict_from_pose_file("./sign_data/poses_raw/blue/06822.pose")

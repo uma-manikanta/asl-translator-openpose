@@ -3,8 +3,8 @@ from pose_format import Pose
 from pose_format.numpy import NumPyPoseBody
 
 # 1. Setup paths
-RAW_DIR = "sign_data/poses_raw"
-NORM_DIR = "sign_data/poses_normalized"
+RAW_DIR = "../sign_data/poses_raw"
+NORM_DIR = "../sign_data/poses_normalized"
 
 # 2. Process every word folder
 for word in os.listdir(RAW_DIR):
