@@ -4,7 +4,7 @@ import tensorflow as tf
 from pose_format.utils.openpose import load_openpose_directory
 
 # 1. Setup Local Paths
-JSON_DIR = "../1307_jsons"
+JSON_DIR = "../1006_jsons"
 MODEL_PATH = "../models/asl_model_v2.h5"
 LABELS_PATH = "../models/labels.npy"
 

@@ -6,3 +6,5 @@ sign_data
 *.pose
 openpose
 *.json
+temp_videos
+*_jsons
