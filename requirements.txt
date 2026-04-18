@@ -1,0 +1,16 @@
+# Web Framework and Networking
+Flask
+Flask-CORS
+requests
+urllib3
+pyngrok
+Werkzeug
+
+# Computer Vision and Landmark Extraction
+opencv-python
+pose-format
+
+# Deep Learning and Numerical Processing
+tensorflow
+numpy
+scikit-learn
